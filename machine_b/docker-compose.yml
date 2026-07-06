@@ -1,0 +1,48 @@
+version: "3.9"
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto:/mosquitto/config
+      - mosquitto_data:/mosquitto/data
+    restart: unless-stopped
+    networks:
+      - rl_mqtt_net
+
+  receiver:
+    build:
+      context: ..
+      dockerfile: machine_b/Dockerfile
+    command: python src/mqtt_receiver.py
+    env_file: .env
+    volumes:
+      - ${OUTPUT_FOLDER:-C:/RL_data/output}:/data/output
+    depends_on:
+      - mosquitto
+    restart: unless-stopped
+    networks:
+      - rl_mqtt_net
+
+  processor:
+    build:
+      context: ..
+      dockerfile: machine_b/Dockerfile
+    command: python src/processor.py
+    env_file: .env
+    volumes:
+      - ${OUTPUT_FOLDER:-C:/RL_data/output}:/data/output
+    depends_on:
+      - mosquitto
+    restart: unless-stopped
+    networks:
+      - rl_mqtt_net
+
+volumes:
+  mosquitto_data:
+
+networks:
+  rl_mqtt_net:
+    external: true

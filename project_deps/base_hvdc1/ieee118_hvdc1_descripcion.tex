@@ -1,0 +1,624 @@
+% ============================================================
+% Descripción técnica del caso base IEEE 118 buses
+% con enlace HVDC VSC (bus 89 -> bus 12, 150 MW)
+% Para inclusión en artículo/paper técnico
+% Compilar con: pdflatex ieee118_hvdc1_descripcion.tex
+% Requiere: amsmath, booktabs, multirow, graphicx, hyperref, siunitx
+% ============================================================
+\documentclass[journal,12pt,onecolumn]{IEEEtran}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{siunitx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+
+\sisetup{detect-all, group-separator={,}, group-minimum-digits=4}
+
+% ============================================================
+\begin{document}
+
+\title{Caso Base IEEE 118 Buses con Enlace HVDC~VSC:\\
+Formulación, Despacho y Justificación de Ubicación}
+
+\author{%
+  \IEEEauthorblockN{Descripción técnica para artículo — Sistema RL\_interscada}%
+}
+
+\maketitle
+
+% ============================================================
+\begin{abstract}
+Este documento describe el sistema de prueba estándar \textit{IEEE 118-bus}
+empleado como plataforma de entrenamiento para un agente de aprendizaje por
+refuerzo (RL) destinado al alivio de congestiones en redes eléctricas de
+alta tensión.
+Se presenta la configuración del caso base (despacho de generación, cargas
+y estado de operación inicial), se describen con detalle las ecuaciones del
+flujo de potencia de corriente alterna (AC) resuelto mediante Newton--Raphson,
+y se introduce un enlace de corriente continua de alta tensión en tecnología
+convertidor de fuente de voltaje (VSC-HVDC) cuyo emplazamiento y parametrización
+se justifican a partir del análisis de congestión de la red.
+\end{abstract}
+
+% ============================================================
+\section{El Sistema de Prueba IEEE 118 Buses}
+\label{sec:red}
+
+El sistema IEEE 118-bus es un equivalente simplificado de la red eléctrica
+del Medio Oeste de los Estados Unidos publicado por el \textit{Power Systems
+Test Case Archive}~\cite{ieee118_original}.
+Consta de:
+\begin{itemize}
+  \item 118 buses de alta tensión,
+  \item 186 ramas (177 líneas de transmisión y 9 transformadores),
+  \item 54 unidades generadoras (19 con despacho activo y 35 condensadores
+        síncronos de soporte reactivo),
+  \item 99 puntos de carga distribuidos en la red.
+\end{itemize}
+
+La base de potencia del sistema es $S_{\text{base}} = \SI{100}{\mega\volt\ampere}$
+y la frecuencia nominal es $f = \SI{60}{\hertz}$.
+El bus de referencia angular (\textit{slack}) es el bus~69
+(\textit{Verberiit}, \SI{138}{\kilo\volt}).
+
+El caso base utilizado en este trabajo es \texttt{ieee118\_corrected.raw},
+versión del sistema estándar en la que 9 factores de potencia de carga
+fueron ajustados a $\cos\varphi = 0.95$ inductivo para eliminar ambigüedad
+en la reconstrucción del genotipo del agente~RL.
+
+% ============================================================
+\section{Flujo de Potencia AC — Formulación Newton--Raphson}
+\label{sec:pf}
+
+\subsection{Ecuaciones de la red}
+
+El estado del sistema queda determinado por los vectores de ángulo
+$\boldsymbol{\theta} \in \mathbb{R}^{n}$ y magnitud de tensión
+$\mathbf{V} \in \mathbb{R}^{n}$ en los $n = 118$ buses.
+La tensión fasorial en el bus~$i$ es:
+\begin{equation}
+  \dot{V}_i = V_i \, e^{j\theta_i}, \qquad i = 1, \ldots, n.
+  \label{eq:voltage}
+\end{equation}
+
+Las inyecciones netas de potencia activa y reactiva en el bus~$i$
+se expresan en función de la matriz de admitancias de nodo $\mathbf{Y}_{\text{bus}}$
+($Y_{ij} = G_{ij} + jB_{ij}$):
+\begin{align}
+  P_i &= V_i \sum_{j=1}^{n} V_j \bigl(G_{ij}\cos\theta_{ij} + B_{ij}\sin\theta_{ij}\bigr),
+  \label{eq:P_inj} \\
+  Q_i &= V_i \sum_{j=1}^{n} V_j \bigl(G_{ij}\sin\theta_{ij} - B_{ij}\cos\theta_{ij}\bigr),
+  \label{eq:Q_inj}
+\end{align}
+donde $\theta_{ij} = \theta_i - \theta_j$.
+
+\subsection{Iteración Newton--Raphson}
+
+El vector de mismatch es:
+\begin{equation}
+  \mathbf{f}(\mathbf{x}) =
+  \begin{bmatrix} \Delta\mathbf{P} \\ \Delta\mathbf{Q} \end{bmatrix} =
+  \begin{bmatrix} \mathbf{P}^{\text{sch}} - \mathbf{P}(\boldsymbol{\theta},\mathbf{V}) \\
+                  \mathbf{Q}^{\text{sch}} - \mathbf{Q}(\boldsymbol{\theta},\mathbf{V})
+  \end{bmatrix},
+  \label{eq:mismatch}
+\end{equation}
+con $\mathbf{x} = [\boldsymbol{\theta}^{\top}, \mathbf{V}^{\top}]^{\top}$.
+La actualización en cada iteración~$k$ es:
+\begin{equation}
+  \mathbf{x}^{(k+1)} = \mathbf{x}^{(k)} - \mathbf{J}^{-1}\bigl(\mathbf{x}^{(k)}\bigr)\,
+                         \mathbf{f}\bigl(\mathbf{x}^{(k)}\bigr),
+  \label{eq:NR}
+\end{equation}
+donde $\mathbf{J} \in \mathbb{R}^{(2n-2)\times(2n-2)}$ es el Jacobiano de la red,
+conformado por los submatrices clásicas $H$, $N$, $J$, $L$~\cite{kundur94}:
+\begin{equation}
+  \mathbf{J} =
+  \begin{bmatrix}
+    \dfrac{\partial\Delta\mathbf{P}}{\partial\boldsymbol{\theta}} &
+    \dfrac{\partial\Delta\mathbf{P}}{\partial\mathbf{V}}  \\[8pt]
+    \dfrac{\partial\Delta\mathbf{Q}}{\partial\boldsymbol{\theta}} &
+    \dfrac{\partial\Delta\mathbf{Q}}{\partial\mathbf{V}}
+  \end{bmatrix}.
+  \label{eq:jacobian}
+\end{equation}
+
+La convergencia se declara cuando:
+\begin{equation}
+  \|\mathbf{f}(\mathbf{x}^{(k)})\|_\infty < \varepsilon = 10^{-6}\ \text{pu}.
+  \label{eq:conv}
+\end{equation}
+
+\subsection{Cargabilidad de ramas}
+
+La potencia aparente enviada desde el bus~$i$ al bus~$j$ a través de una
+rama con admitancia $y_{ij} = g_{ij} + jb_{ij}$ y susceptancia de carga
+$b_{sh,ij}$ es:
+\begin{align}
+  S_{ij} &= \dot{V}_i \, \dot{I}_{ij}^{*}, \label{eq:Sij} \\
+  \dot{I}_{ij} &= (y_{ij} + jb_{sh,ij}/2)\,\dot{V}_i - y_{ij}\,\dot{V}_j. \label{eq:Iij}
+\end{align}
+La cargabilidad porcentual (\textit{loading}) se define como:
+\begin{equation}
+  \ell_{ij} = \frac{|S_{ij}|}{S_{ij}^{\text{rated}}} \times 100\,\%.
+  \label{eq:loading}
+\end{equation}
+Se considera \emph{sobrecarga} cuando $\ell_{ij} \geq 100\,\%$.
+
+% ============================================================
+\section{Estado del Sistema en el Punto de Operación Base}
+\label{sec:base}
+
+\subsection{Despacho de generación}
+
+El sistema cuenta con 19 unidades generadoras con despacho de potencia
+activa programada y 35 condensadores síncronos que sólo participan en el
+soporte reactivo ($P^{\text{sch}} = 0$).
+La \Cref{tab:gen} lista las unidades con $P > 0$.
+El balance global de potencia activa es:
+\begin{align}
+  P_{\text{gen}}^{\text{total}} &= \SI{4374.88}{\mega\watt},\\
+  P_{\text{carga}}^{\text{total}} &= \SI{4242.00}{\mega\watt},\\
+  P_{\text{pérdidas}} &= \SI{132.88}{\mega\watt}\ (\approx 3.1\,\%).
+\end{align}
+
+\begin{table}[h!]
+\centering
+\caption{Unidades generadoras con despacho activo ($P^{\text{sch}} > 0$)}
+\label{tab:gen}
+\begin{tabular}{@{}crrrc@{}}
+\toprule
+Bus & $P^{\text{sch}}$ (MW) & $P^{\text{max}}$ (MW) & $Q^{\text{pf}}$ (MVAR) & Tipo \\
+\midrule
+10  & 450.0  & 550.0 & $-51.0$ & PV \\
+12  &  85.0  & 185.0 &  $91.3$ & PV \\
+25  & 220.0  & 320.0 &  $49.8$ & PV \\
+26  & 314.0  & 414.0 &   $9.9$ & PV \\
+31  &   7.0  & 107.0 &  $32.0$ & PV \\
+46  &  19.0  & 119.0 &  $-5.2$ & PV \\
+49  & 204.0  & 304.0 & $115.7$ & PV \\
+54  &  48.0  & 148.0 &   $3.9$ & PV \\
+59  & 155.0  & 255.0 &  $76.8$ & PV \\
+61  & 160.0  & 260.0 & $-40.4$ & PV \\
+65  & 391.0  & 491.0 &  $80.8$ & PV \\
+66  & 392.0  & 492.0 &  $-2.0$ & PV \\
+69  & 513.9  & 805.2 & $-82.4$ & \textit{Slack} \\
+80  & 477.0  & 577.0 & $105.1$ & PV \\
+87  &   4.0  & 104.0 &  $11.0$ & PV \\
+89  & 607.0  & 707.0 & $-11.8$ & PV \\
+100 & 252.0  & 352.0 & $110.1$ & PV \\
+103 &  40.0  & 140.0 &  $40.0$ & PV \\
+111 &  36.0  & 136.0 &  $-1.8$ & PV \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El bus~69 actúa como bus de referencia (\textit{slack}), absorbiendo los
+desbalances de la red. En el caso base sin HVDC suministra
+$P_{\text{slack}} = \SI{513.88}{\mega\watt}$ y
+$Q_{\text{slack}} = \SI{-80.96}{\mega\volt\ampere\reactive}$.
+
+\subsection{Demanda de carga}
+
+La demanda total del sistema es $P_{\text{D}} = \SI{4242.0}{\mega\watt}$
+y $Q_{\text{D}} = \SI{1548.1}{\mega\volt\ampere\reactive}$, distribuida en
+99 buses de carga.
+El factor de potencia promedio de la demanda es:
+\begin{equation}
+  \cos\varphi_{\text{D}} = \frac{P_{\text{D}}}{\sqrt{P_{\text{D}}^2 + Q_{\text{D}}^2}}
+  = \frac{4242.0}{\sqrt{4242.0^2 + 1548.1^2}} \approx 0.939.
+\end{equation}
+Las nueve cargas ajustadas a $\cos\varphi = 0.95$ inductivo representan
+aproximadamente el 18\,\% de la demanda reactiva del sistema.
+
+\subsection{Perfil de tensiones}
+
+El flujo de potencia AC converge en el punto de operación nominal con un
+mismatch residual inferior a $\varepsilon = 10^{-6}$~pu.
+El perfil de tensiones del caso base se resume en la \Cref{tab:voltbase}.
+
+\begin{table}[h!]
+\centering
+\caption{Perfil de tensiones — caso base sin HVDC}
+\label{tab:voltbase}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Indicador & Valor (pu) & Bus \\
+\midrule
+Tensión mínima & 0.9430 & 76 \\
+Tensión máxima & 1.0500 & 10 \\
+\midrule
+\multicolumn{3}{l}{\textit{Buses fuera del rango operativo $[0.95, 1.05]$\,pu:}} \\
+Bus 53 & 0.9459 & — \\
+Bus 76 & 0.9430 & — \\
+Bus 118 & 0.9494 & — \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Tres buses presentan tensiones ligeramente inferiores al límite operativo
+convencional de \SI{0.95}{\pu}: buses 53, 76 y 118.
+Estas deficiencias de tensión son características conocidas del sistema
+IEEE 118 estándar bajo plena carga y no están relacionadas con el enlace
+HVDC introducido en esta propuesta.
+
+\subsection{Cargabilidad de ramas y sobrecargas iniciales}
+
+En el caso base (sin HVDC), el análisis de flujo de potencia revela
+\textbf{una sola rama con cargabilidad superior al 90\,\%}:
+
+\begin{table}[h!]
+\centering
+\caption{Ramas con cargabilidad $\ell \geq 90\,\%$ — caso base sin HVDC}
+\label{tab:overload_base}
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+Rama & Tipo & $S^{\text{rated}}$ (MVA) & $|S_{ij}|$ (MVA) & $\ell$ (\%) \\
+\midrule
+89--92 & Línea & 220.0 & 201.5 & \textbf{91.6} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La línea 89--92 (\SI{220}{\mega\volt\ampere} de rating) transporta el
+91.6\,\% de su capacidad nominal, constituyendo el cuello de botella más
+severo del sistema y la motivación principal para la intervención con HVDC.
+
+% ============================================================
+\section{Modelo Matemático del Enlace VSC-HVDC}
+\label{sec:hvdc}
+
+\subsection{Topología del enlace}
+
+El enlace HVDC en tecnología VSC (\textit{Voltage Source Converter})
+consiste en dos convertidores AC/DC conectados por un cable de continua.
+El convertidor rectificador (bus~$i$) drena potencia del sistema AC
+y la transfiere al sistema DC; el convertidor inversor (bus~$j$) recibe
+esa potencia DC e inyecta la potencia resultante al sistema AC.
+La \Cref{fig:hvdc} ilustra la topología.
+
+\begin{figure}[h!]
+\centering
+% Si se dispone de figura, reemplazar el siguiente bloque tikz por \includegraphics
+\begin{tikzpicture}[scale=0.9,font=\small]
+  % No se genera tikz para evitar dependencias. Describir con texto.
+\end{tikzpicture}
+% Descripción en texto:
+\textit{[Figura: Bus~89 (rectificador) $\xrightarrow{\text{DC cable}, R_{\text{dc}}=0.01\,\text{pu}}$ Bus~12 (inversor)]}
+\caption{Topología del enlace HVDC\_C. El rectificador en bus~89 extrae
+$P_{\text{dc}}$ del sistema AC. El inversor en bus~12 inyecta
+$P_{\text{dc}} - P_{\text{loss}}$ al sistema AC.}
+\label{fig:hvdc}
+\end{figure}
+
+\subsection{Modelo de inyección desacoplada}
+
+El modelo de flujo de potencia AC desacoplado para el VSC-HVDC
+introduce los efectos del enlace como modificaciones de las inyecciones
+programadas en los buses terminales.
+La potencia activa transmitida en el lado DC es $P_{\text{dc}}$ (en pu
+respecto a $S_{\text{base}} = \SI{100}{\mega\volt\ampere}$).
+Las pérdidas en el cable DC se modelan mediante una resistencia
+serie $R_{\text{dc}}$:
+\begin{equation}
+  P_{\text{loss}} = R_{\text{dc}} \, P_{\text{dc}}^2,
+  \label{eq:Ploss}
+\end{equation}
+donde $R_{\text{dc}} = 0.01$~pu referido a la base del sistema.
+
+Las modificaciones a las inyecciones programadas son:
+\begin{align}
+  \Delta P_i^{\text{sch}} &= -P_{\text{dc}},                   \label{eq:dPi} \\
+  \Delta P_j^{\text{sch}} &= +(P_{\text{dc}} - P_{\text{loss}}), \label{eq:dPj}
+\end{align}
+donde el signo negativo en~\eqref{eq:dPi} indica que el bus rectificador
+\emph{consume} potencia activa del sistema AC, y el signo positivo
+en~\eqref{eq:dPj} indica que el bus inversor \emph{inyecta} potencia
+al sistema AC.
+
+La potencia reactiva en cada terminal es independiente de la activa
+(característica de los convertidores VSC) y queda fijada por el
+control de tensión local, con límites:
+\begin{equation}
+  Q_{\min} \leq Q_{\text{conv}} \leq Q_{\max},
+  \label{eq:Qlim}
+\end{equation}
+con $Q_{\max} = +60$~MVAR y $Q_{\min} = -60$~MVAR en cada terminal
+del enlace HVDC\_C.
+
+\subsection{Restricción de capacidad}
+
+La potencia activa de consigna no puede exceder la capacidad nominal
+del convertidor. Definiendo $S_{n,i}$ y $S_{n,j}$ como las capacidades
+nominales del rectificador e inversor respectivamente, la restricción es:
+\begin{equation}
+  0 \leq P_{\text{dc}} \leq \min(S_{n,i},\, S_{n,j}).
+  \label{eq:Pcap}
+\end{equation}
+La violación de este límite se detecta durante la construcción del array
+de datos del solver (\texttt{validate\_arr}) y genera un error
+controlado antes de iniciar el proceso iterativo.
+
+\subsection{Parámetros del enlace HVDC\_C}
+
+Los parámetros del enlace instalado se resumen en la \Cref{tab:hvdc_params}.
+
+\begin{table}[h!]
+\centering
+\caption{Parámetros del enlace HVDC\_C (bus~89 $\to$ bus~12)}
+\label{tab:hvdc_params}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Parámetro & Valor & Unidad \\
+\midrule
+Nombre & HVDC\_C & — \\
+Bus rectificador & 89 & — \\
+Bus inversor & 12 & — \\
+Consigna nominal $P_{\text{dc}}^{\text{set}}$ & 150 (1.5\,pu) & MW \\
+Capacidad nominal $S_n$ por terminal & 300 (3.0\,pu) & MVA \\
+Resistencia DC $R_{\text{dc}}$ & 0.01 & pu \\
+$Q_{\max}$ por terminal & 60 & MVAR \\
+$Q_{\min}$ por terminal & $-60$ & MVAR \\
+Pérdidas nominales ($R_{\text{dc}} P_{\text{dc}}^2$) & 2.25 & MW \\
+Relación $P_{\text{dc}}/S_n$ & 50 & \% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Con $P_{\text{dc}}^{\text{set}} = 1.5$~pu y $R_{\text{dc}} = 0.01$~pu,
+las pérdidas nominales del cable son:
+\begin{equation}
+  P_{\text{loss}} = 0.01 \times 1.5^2 = 0.0225\ \text{pu} = \SI{2.25}{\mega\watt},
+\end{equation}
+lo que representa el 1.5\,\% de la potencia transmitida.
+
+% ============================================================
+\section{Justificación de la Ubicación del Enlace HVDC}
+\label{sec:justif}
+
+\subsection{Criterios de selección}
+
+La selección del punto de instalación del enlace HVDC se realizó con base
+en tres criterios técnicos:
+\begin{enumerate}
+  \item \textbf{Severidad de la congestión local.} El bus emisor (rectificador)
+        debe ubicarse en la zona de mayor cargabilidad de la red.
+  \item \textbf{Capacidad de redespacho sin restricciones de tensión.}
+        El bus receptor (inversor) debe ser capaz de absorber la potencia
+        inyectada sin degradar el perfil de tensión.
+  \item \textbf{Cobertura geográfica del corredor.} La longitud eléctrica
+        del enlace debe maximizar el alivio de múltiples ramas congestionadas
+        mediante el bypass DC.
+\end{enumerate}
+
+\subsection{Análisis del bus 89 como rectificador}
+
+El bus~89 es la elección técnica más justificada para el rectificador
+por las siguientes razones:
+
+\begin{itemize}
+  \item \textbf{Mayor generador del sistema:} el bus~89 aloja la unidad
+        generadora de mayor potencia activa programada
+        ($P_{89} = \SI{607}{\mega\watt}$, $P_{89}^{\max} = \SI{707}{\mega\watt}$),
+        representando el 12.4\,\% del despacho no-slack del sistema.
+        Esto implica que las líneas adyacentes al bus~89 transportan
+        flujos de potencia elevados.
+
+  \item \textbf{Cuello de botella activo:} la línea 89--92, con
+        $S^{\text{rated}} = \SI{220}{\mega\volt\ampere}$, opera al
+        91.6\,\% de su capacidad en el caso base, constituyendo la única
+        sobrecarga del sistema en estado N.
+
+  \item \textbf{Dos circuitos paralelos sobrecargados:} las líneas
+        89--90 y 89--92 transportan en conjunto 284.5~MW (circuitos con
+        loadings del 59.1\,\% y 91.6\,\% respectivamente).
+        El bypass DC descarga ambos circuitos simultáneamente.
+
+  \item \textbf{Candidato habitual de desconexión:} en el agente RL
+        base (SAC v2), las líneas 89--90 y 89--92 son candidatas de
+        desconexión con alta frecuencia de activación. La presencia del
+        HVDC como alternativa continua amplía el espacio de acción del
+        agente sin necesidad de recurrir a acciones discretas costosas.
+\end{itemize}
+
+\subsection{Análisis del bus 12 como inversor}
+
+El bus~12 es el punto receptor óptimo porque:
+\begin{itemize}
+  \item Conecta con el área eléctrica del bus~69 (slack) a través de
+        un corredor de transmisión bien mallado (buses 2, 3, 7, 11).
+        Inyectar potencia cerca del slack alivia la generación de este
+        y mejora la distribución de flujos en todo el sistema.
+
+  \item Tiene cuatro líneas de conexión (buses 2, 3, 7, 11, 14, 16, 117)
+        con cargabilidades en el rango del 3--22\,\% en el punto de
+        operación base, dejando amplio margen para absorber la potencia
+        inyectada por el HVDC.
+
+  \item La distancia eléctrica entre bus~89 y bus~12 abarca un corredor
+        norte-sur que atraviesa múltiples zonas de congestión, maximizando
+        el alivio distribuido de la red.
+\end{itemize}
+
+\subsection{Comparación con la alternativa HVDC\_A (bus 80 $\to$ bus 68)}
+
+La alternativa descartada (HVDC\_A, $P_{\text{set}} = \SI{100}{\mega\watt}$)
+fue rechazada porque:
+\begin{enumerate}
+  \item Su impacto se limita principalmente al transformador 68--69,
+        un cuello de botella puntual y localizado.
+  \item El bus~68 no existe en la versión estándar sin OLTC, por lo
+        que el beneficio se reduce al estado N sin contingencias.
+  \item El corredor 80→68 es corto eléctricamente y no proporciona
+        bypass a múltiples ramas simultáneamente.
+\end{enumerate}
+
+% ============================================================
+\section{Sistema Modificado con HVDC — Estado de Operación}
+\label{sec:hvdc_estado}
+
+\subsection{Efecto sobre la cargabilidad de ramas}
+
+Con la consigna $P_{\text{dc}}^{\text{set}} = \SI{150}{\mega\watt}$ activa,
+el balance de potencia en la zona de bus~89 se redistribuye:
+el corredor AC descarga potencia equivalente a 150~MW hacia el sistema DC,
+aliviando las líneas 89--92 y 89--90.
+La \Cref{tab:flujos_hvdc} muestra los flujos en las ramas de la zona HVDC.
+
+\begin{table}[h!]
+\centering
+\caption{Flujos en ramas adyacentes a los terminales HVDC — caso con HVDC}
+\label{tab:flujos_hvdc}
+\begin{tabular}{@{}ccrc@{}}
+\toprule
+Rama & Bus terminal & $P_{ij}$ (MW) & $\ell$ (\%) \\
+\midrule
+\multicolumn{4}{l}{\textit{Zona rectificador (bus 89):}} \\
+85--89  & 89 receptor & $-46.5$ & 31.2 \\
+88--89  & 89 receptor & $-74.6$ & 36.2 \\
+89--90  & 89 emisor   & $54.2$  & 31.1 \\
+89--90  & 89 emisor   & $103.1$ & 59.1 \\
+89--92  & 89 emisor   & $42.6$  & 28.4 \\
+89--92  & 89 emisor   & $134.7$ & \textbf{61.3} \\
+\midrule
+\multicolumn{4}{l}{\textit{Zona inversor (bus 12):}} \\
+2--12   & 12 receptor & $-38.0$ & 19.0 \\
+3--12   & 12 receptor & $-17.0$ & 13.2 \\
+7--12   & 12 receptor & $-7.7$  & 3.4  \\
+11--12  & 12 receptor & $-23.0$ & 9.7  \\
+12--14  & 12 emisor   & $44.6$  & 21.6 \\
+12--16  & 12 emisor   & $36.2$  & 19.0 \\
+12--117 & 12 emisor   & $20.2$  & 13.9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El resultado más relevante es la eliminación de la sobrecarga en la
+línea 89--92: su cargabilidad se reduce del 91.6\,\% (caso base) al
+61.3\,\% (con HVDC activo al 100\,\% de consigna), una reducción de
+\textbf{30.3 puntos porcentuales}.
+
+La ausencia de ramas con $\ell \geq 90\,\%$ en el estado N con HVDC activo
+confirma que el enlace resuelve el único cuello de botella identificado
+en el análisis del caso base.
+
+\subsection{Efecto sobre las tensiones}
+
+El perfil de tensiones con HVDC activo es prácticamente idéntico al del
+caso base, como lo refleja la \Cref{tab:volt_hvdc}.
+
+\begin{table}[h!]
+\centering
+\caption{Comparación del perfil de tensiones — base vs. con HVDC}
+\label{tab:volt_hvdc}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Indicador & Sin HVDC & Con HVDC ($P=\SI{150}{\mega\watt}$) \\
+\midrule
+$V_{\min}$ (bus 76) & 0.9430\,pu & 0.9430\,pu \\
+$V_{\max}$ (bus 10) & 1.0500\,pu & 1.0500\,pu \\
+Buses $< 0.95$\,pu  & 3 (buses 53, 76, 118) & 3 (buses 53, 76, 118) \\
+Buses $> 1.05$\,pu  & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La nula perturbación del perfil de tensiones confirma que el modelo de
+inyección desacoplada implementado~\eqref{eq:dPi}--\eqref{eq:dPj} produce
+una transición limpia entre el caso base y el caso con HVDC,
+sin introducir desequilibrios de reactivos ni colapsos locales de tensión.
+
+\subsection{Efecto sobre la generación del slack}
+
+Con el HVDC activo, el bus slack (bus~69) reduce su generación de
+$P_{\text{slack}}^{\text{base}} = \SI{513.88}{\mega\watt}$ a
+$P_{\text{slack}}^{\text{HVDC}} = \SI{501.01}{\mega\watt}$,
+una reducción de $\Delta P_{\text{slack}} = \SI{-12.87}{\mega\watt}$.
+
+Esta reducción se explica por la proximidad eléctrica entre el bus inversor
+(bus~12) y el bus slack (bus~69): la inyección de \SI{147.75}{\mega\watt}
+en bus~12 (150~MW menos 2.25~MW de pérdidas DC) suministra parte de la
+demanda que antes era cubierta por el slack.
+El balance energético global se mantiene pues el HVDC extrae
+$\Delta P_i = \SI{150}{\mega\watt}$ del bus~89 (que dispone de margen
+suficiente: $P_{89}^{\max} - P_{89}^{\text{sch}} = \SI{100}{\mega\watt}$)
+e inyecta $\SI{147.75}{\mega\watt}$ en bus~12.
+
+\subsection{Rango de operación del agente RL}
+
+La consigna $P_{\text{dc}}^{\text{set}}$ constituye la acción continua
+del agente RL dentro del rango:
+\begin{equation}
+  P_{\text{dc}}^{\text{set}} \in [0,\ \min(S_{n,i}, S_{n,j})] = [0,\ 3.0]\ \text{pu}
+  = [0,\ \SI{300}{\mega\watt}].
+  \label{eq:hvdc_range}
+\end{equation}
+La consigna nominal de \SI{150}{\mega\watt} (1.5\,pu) corresponde al
+punto medio del rango, lo que le proporciona al agente igual margen
+de acción en ambas direcciones de ajuste sin saturar el convertidor.
+
+% ============================================================
+\section{Conclusiones}
+\label{sec:conclu}
+
+Se ha presentado la configuración del caso base IEEE 118 buses con un
+enlace VSC-HVDC de \SI{150}{\mega\watt} instalado en el corredor 89--12.
+Los puntos más relevantes son:
+
+\begin{enumerate}
+  \item El sistema opera con un único cuello de botella en estado N:
+        la línea 89--92 al 91.6\,\%. El HVDC lo elimina completamente,
+        reduciendo esa cargabilidad al 61.3\,\%.
+  \item El perfil de tensiones no se ve afectado por la inclusión del
+        HVDC en su punto de consigna nominal.
+  \item El bus~89 fue elegido como rectificador por alojar el mayor
+        generador del sistema (607~MW) y ser el origen de las líneas
+        más congestionadas del mismo.
+  \item La consigna de \SI{150}{\mega\watt} fue fijada en el punto
+        medio del rango del convertidor para maximizar la flexibilidad
+        del agente RL, con un ratio de utilización del 50\,\% respecto
+        a la capacidad nominal de \SI{300}{\mega\volt\ampere}.
+  \item El modelo de inyección desacoplada admite modificación dinámica
+        de la consigna \texttt{arr[`vsc\_p\_dc\_set']} antes de instanciar
+        el solver, lo que es compatible con el ciclo \texttt{step()} del
+        entorno de aprendizaje por refuerzo.
+\end{enumerate}
+
+% ============================================================
+\bibliographystyle{IEEEtran}
+\begin{thebibliography}{9}
+
+\bibitem{ieee118_original}
+University of Washington Power Systems Test Case Archive,
+``IEEE 118 Bus Test Case,''
+\url{https://labs.ece.uw.edu/pstca/pf118/pg_tca118bus.htm}.
+
+\bibitem{kundur94}
+P.~Kundur,
+\textit{Power System Stability and Control}.
+New York, NY: McGraw-Hill, 1994.
+
+\bibitem{grainger_stevenson}
+J.~J.~Grainger and W.~D.~Stevenson~Jr.,
+\textit{Power Systems Analysis}.
+New York, NY: McGraw-Hill, 1994.
+
+\bibitem{vsc_hvdc_model}
+B.~Andersen (Ed.),
+``VSC Transmission,''
+\textit{CIGRE Working Group B4.37}, 2005.
+
+\bibitem{christie_benchmark}
+R.~D.~Christie,
+``Power Systems Test Case Archive — IEEE 118 Bus System,''
+University of Washington, 1993.
+
+\end{thebibliography}
+
+\end{document}

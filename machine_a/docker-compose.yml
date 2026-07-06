@@ -1,0 +1,14 @@
+version: "3.9"
+services:
+  watcher:
+    build: .
+    env_file: .env
+    volumes:
+      - ${HOST_INPUT_FOLDER:-C:/RL_data/input_raw}:/data/input
+    restart: unless-stopped
+    networks:
+      - rl_mqtt_net
+
+networks:
+  rl_mqtt_net:
+    external: true

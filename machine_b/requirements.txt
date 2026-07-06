@@ -1,0 +1,10 @@
+paho-mqtt==1.6.1
+python-dotenv==1.0.0
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.0.0
+numpy>=1.24.0
+scipy>=1.10.0
+pandas>=2.0.0
+h5py>=3.8.0
+gymnasium>=0.29.0
+stable-baselines3>=2.0.0
